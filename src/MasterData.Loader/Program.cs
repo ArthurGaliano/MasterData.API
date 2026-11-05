@@ -14,9 +14,13 @@ if (string.IsNullOrWhiteSpace(src) || string.IsNullOrWhiteSpace(dest))
     return 1;
 }
 
+// Query de origen: por defecto dbo.Cliente (primera fuente). Se puede sobrescribir con
+// MD_SOURCE_QUERY para cargar desde otra BD/tabla, siempre que devuelva las MISMAS columnas
+// (TipoDocumento, NumeroDocumento, Nombres, ApellidoPaterno, ApellidoMaterno, FechaNacimiento,
+//  Nacionalidad, Email, Fuente). Asi no hay que tocar codigo por cada fuente nueva.
 // Solo DNI: codigo interno '1' en Cliente + 8 digitos numericos -> SUNAT '01'.
 // Se recortan los textos al tamano de masterdata.Persona para evitar truncamientos en el bulk.
-const string SelectSource = """
+const string DefaultSelectSource = """
     SELECT
         '01' AS TipoDocumento,
         LTRIM(RTRIM(NumeroDocumento))              AS NumeroDocumento,
@@ -33,6 +37,8 @@ const string SelectSource = """
       AND LEN(LTRIM(RTRIM(NumeroDocumento))) = 8
       AND LTRIM(RTRIM(NumeroDocumento)) NOT LIKE '%[^0-9]%'
     """;
+
+var SelectSource = Environment.GetEnvironmentVariable("MD_SOURCE_QUERY") ?? DefaultSelectSource;
 
 const string CreateStaging = """
     IF OBJECT_ID('masterdata.Persona_Staging') IS NULL
