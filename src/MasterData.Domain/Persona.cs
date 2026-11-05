@@ -14,6 +14,10 @@ public sealed class Persona
     public string Fuente { get; set; } = "local";
     public DateTime? FechaConsultaFuente { get; set; }
 
+    /// <summary>true cuando un consumidor confirmo que el dato es correcto (no implica fuente oficial).</summary>
+    public bool Verificado { get; set; }
+    public DateTime? FechaVerificacion { get; set; }
+
     // El origen (dbo.Cliente) a veces mete el nombre completo en Nombres y repite los apellidos
     // en ApellidoPaterno (~3.6% de las filas). Se omite el apellido si Nombres ya lo contiene,
     // para no duplicar ("Ana Peralta Anticona Peralta Anticona").

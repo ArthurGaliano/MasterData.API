@@ -25,7 +25,7 @@ public sealed class PersonaRepository(SqlConnectionFactory factory) : IPersonaRe
 {
     private const string Columnas =
         "TipoDocumento, NumeroDocumento, Nombres, ApellidoPaterno, ApellidoMaterno, " +
-        "FechaNacimiento, Nacionalidad, Email, Fuente, FechaConsultaFuente";
+        "FechaNacimiento, Nacionalidad, Email, Fuente, FechaConsultaFuente, Verificado, FechaVerificacion";
 
     public async Task<Persona?> BuscarAsync(string tipoDocumento, string numeroDocumento, CancellationToken ct)
     {
@@ -58,6 +58,17 @@ public sealed class PersonaRepository(SqlConnectionFactory factory) : IPersonaRe
                 p.TipoDocumento, p.NumeroDocumento, p.Nombres, p.ApellidoPaterno, p.ApellidoMaterno,
                 p.FechaNacimiento, p.Nacionalidad, p.Email, p.Fuente, p.FechaConsultaFuente
             }, cancellationToken: ct));
+    }
+
+    public async Task<bool> MarcarVerificadoAsync(string tipoDocumento, string numeroDocumento, int? apiKeyId, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        var filas = await cn.ExecuteAsync(new CommandDefinition(
+            "UPDATE masterdata.Persona SET Verificado=1, FechaVerificacion=SYSUTCDATETIME(), " +
+            "VerificadoPorApiKeyId=@apiKeyId, FechaActualizacion=SYSUTCDATETIME() " +
+            "WHERE TipoDocumento=@tipoDocumento AND NumeroDocumento=@numeroDocumento",
+            new { tipoDocumento, numeroDocumento, apiKeyId }, cancellationToken: ct));
+        return filas > 0;
     }
 }
 

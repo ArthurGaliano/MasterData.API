@@ -16,6 +16,11 @@ public class ResolverPersonaServiceTests
         public Task<Persona?> BuscarAsync(string t, string n, CancellationToken ct) =>
             Task.FromResult(Data.TryGetValue($"{t}-{n}", out var p) ? p : null);
         public Task UpsertAsync(Persona p, CancellationToken ct) { Upserts.Add(p); return Task.CompletedTask; }
+        public Task<bool> MarcarVerificadoAsync(string t, string n, int? apiKeyId, CancellationToken ct)
+        {
+            if (!Data.TryGetValue($"{t}-{n}", out var p)) return Task.FromResult(false);
+            p.Verificado = true; return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeProveedor(string nombre, Func<Persona?> comportamiento) : IProveedorConsultaExterna

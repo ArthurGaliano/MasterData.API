@@ -7,6 +7,9 @@ public interface IPersonaRepository
 {
     Task<Persona?> BuscarAsync(string tipoDocumento, string numeroDocumento, CancellationToken ct);
     Task UpsertAsync(Persona persona, CancellationToken ct);
+
+    /// <summary>Marca el registro como verificado por el consumidor. false si no existe localmente.</summary>
+    Task<bool> MarcarVerificadoAsync(string tipoDocumento, string numeroDocumento, int? apiKeyId, CancellationToken ct);
 }
 
 /// <summary>Proveedor externo de consulta de documentos (puerto). Cada proveedor es una

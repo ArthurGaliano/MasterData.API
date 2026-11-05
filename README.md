@@ -34,6 +34,7 @@ Agregar un proveedor = implementar la interfaz y registrarlo en `DependencyInjec
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
 | GET | `/api/v1/personas/dni/{numero}` | `X-Api-Key` | Consulta por DNI. `200`/`400`/`401`/`404`/`429`/`503`. |
+| POST | `/api/v1/personas/dni/{numero}/verificar` | `X-Api-Key` | El consumidor confirma que el dato es correcto → `Verificado=1`. `200`/`400`/`401`/`404`. |
 | POST | `/api/v1/admin/apikeys` | `X-Admin-Token` | Crea una API key (devuelve el valor en claro una vez). |
 | GET | `/api/v1/admin/consumo?apiKeyId=&desde=&hasta=` | `X-Admin-Token` | Consultas facturables por key y periodo. |
 | GET | `/health` | — | Readiness: `200` si la BD responde, `503` si no (sin retry, falla rápido). |
@@ -61,11 +62,26 @@ Respuesta `200` (persona encontrada, local o vía proveedor externo):
   "apellidoMaterno": "GOMEZ",
   "fechaNacimiento": null,
   "nacionalidad": null,
-  "fuente": "CargaInicial"
+  "fuente": "local",
+  "verificado": false,
+  "fechaVerificacion": null
 }
 ```
 
 Los errores (`400`/`404`/`503`) devuelven `application/problem+json` (RFC 7807) con `title` y `detail`.
+
+### Verificación del dato (flujo de dos pasos)
+
+Cada registro trae `verificado` (arranca en `false`). El consumidor confirma su exactitud con un
+segundo endpoint; al confirmarlo pasa a `true` y queda registrado **qué key** lo verificó y **cuándo**.
+`verificado = true` significa *"un consumidor lo confirmó"*, **no** *"confirmado contra RENIEC/SUNAT"*.
+
+```bash
+# 1) consultar  ->  2) si el dato es correcto, confirmarlo
+curl -X POST -H "X-Api-Key: md_xxxx" \
+     https://<host>/api/v1/personas/dni/44556677/verificar
+# -> { "numeroDocumento": "44556677", "verificado": true }
+```
 
 Códigos de estado:
 

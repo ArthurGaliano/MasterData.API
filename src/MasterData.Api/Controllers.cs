@@ -11,12 +11,14 @@ namespace MasterData.Api;
 public sealed record PersonaDto(
     string TipoDocumento, string NumeroDocumento, string Nombres,
     string? ApellidoPaterno, string? ApellidoMaterno, string NombreCompleto,
-    string? FechaNacimiento, string? Nacionalidad, string Fuente);
+    string? FechaNacimiento, string? Nacionalidad, string Fuente,
+    bool Verificado, string? FechaVerificacion);
 
 [ApiController]
 [Route("api/v1/personas")]
 public sealed class PersonasController(
     ResolverPersonaService resolver,
+    IPersonaRepository personas,
     IConsultaLogRepository logRepo) : ControllerBase
 {
     /// <summary>Consulta una persona por DNI (8 digitos). Cascada: BD propia -> externos -> persistir.</summary>
@@ -55,6 +57,21 @@ public sealed class PersonasController(
         };
     }
 
+    /// <summary>El consumidor confirma que el dato es correcto -> Verificado=1 (queda quien y cuando).</summary>
+    [HttpPost("dni/{numero}/verificar")]
+    public async Task<IActionResult> Verificar(string numero, CancellationToken ct)
+    {
+        if (!Documento.EsDniValido(numero))
+            return Problem(statusCode: 400, title: "DNI invalido", detail: "El DNI debe tener 8 digitos numericos.");
+
+        var apiKey = HttpContext.Items[ApiKeyMiddleware.ItemKey] as ApiKeyInfo;
+        var ok = await personas.MarcarVerificadoAsync(Documento.Dni, numero, apiKey?.Id, ct);
+        return ok
+            ? Ok(new { numeroDocumento = numero, verificado = true })
+            : Problem(statusCode: 404, title: "No encontrado",
+                detail: $"No existe la persona con DNI {numero} para verificar.");
+    }
+
     private Task Log(ApiKeyInfo? k, string tipo, string numero, string resultado, string? prov, int ms, CancellationToken ct) =>
         logRepo.RegistrarAsync(new ConsultaLogEntry(
             k?.Id, DocumentoHasher.Hash(tipo, numero), tipo, resultado, prov, ms), ct);
@@ -63,7 +80,8 @@ public sealed class PersonasController(
         Documento.Etiqueta(p.TipoDocumento), p.NumeroDocumento, p.Nombres,
         p.ApellidoPaterno, p.ApellidoMaterno, p.NombreCompleto,
         p.FechaNacimiento?.ToString("yyyy-MM-dd"), p.Nacionalidad,
-        estado == EstadoResolucion.Externo ? "externo" : "local");
+        estado == EstadoResolucion.Externo ? "externo" : "local",
+        p.Verificado, p.FechaVerificacion?.ToString("yyyy-MM-ddTHH:mm:ssZ"));
 }
 
 // --- Administracion (gestion de API keys y consumo facturable) -------------
