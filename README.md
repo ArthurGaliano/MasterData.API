@@ -40,6 +40,9 @@ Agregar un proveedor = implementar la interfaz y registrarlo en `DependencyInjec
 | GET | `/api/v1/admin/consumo?apiKeyId=&desde=&hasta=` | `X-Admin-Token` | Consultas facturables por key y periodo. |
 | GET | `/health` | — | Readiness: `200` si la BD responde, `503` si no (sin retry, falla rápido). |
 
+> **¿Vas a consumir la API desde otro servicio?** Ver la **[Guía de integración](INTEGRACION.md)**
+> (orientada a quien recibe una `X-Api-Key`).
+
 ## Cómo consumir la API
 
 Toda llamada a `/api/v1/personas/*` requiere la cabecera `X-Api-Key`. La key la emite un
