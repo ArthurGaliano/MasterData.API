@@ -1,0 +1,8 @@
+bin/
+obj/
+*.user
+.vs/
+# Nunca versionar secretos (R9)
+.env
+appsettings.*.local.json
+secrets.json

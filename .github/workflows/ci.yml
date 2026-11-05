@@ -1,0 +1,82 @@
+name: CI Workflow
+
+# Valida en push y en pull_request, y permite disparo manual.
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+jobs:
+  # Compilar, probar y desplegar en UN SOLO job a proposito: asi la carpeta publish ya esta
+  # en el disco del runner y no hay que subirla como artifact (eso consumia la cuota de
+  # almacenamiento y provocaba «Artifact storage quota has been hit»). Se pierde poder
+  # descargar el binario desde Actions; para desplegar no hace falta (queda en el App Service).
+  build:
+    runs-on: ubuntu-latest
+    # Por ahora solo existe el entorno prod. De aqui salen vars.NAME_APPSERVICES,
+    # vars.HEALTH_CHECK_URL y secrets.PUBLISHPROFILE_APPLICATION. El deploy esta
+    # restringido a main (ver pasos): otras ramas/PRs solo compilan y testean.
+    environment: env.prd
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Proyecto target net8.0 (LTS).
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # Se referencian los .csproj directamente (no la solucion .slnx, que el SDK 8 no entiende).
+      - name: Restore
+        run: dotnet restore ./src/MasterData.Api/MasterData.Api.csproj
+
+      - name: Build
+        run: dotnet build ./src/MasterData.Api/MasterData.Api.csproj --configuration Release --no-restore
+
+      # Puerta de calidad: los tests corren tambien en pull_request, antes de cualquier merge.
+      - name: Test
+        run: dotnet test ./tests/MasterData.Tests/MasterData.Tests.csproj --configuration Release
+
+      - name: Publish
+        run: dotnet publish ./src/MasterData.Api/MasterData.Api.csproj --configuration Release --output ${{ github.workspace }}/publish --no-restore
+
+      - name: List published files
+        run: ls -la ${{ github.workspace }}/publish
+
+      # Solo despliega un push a main; PRs y otras ramas compilan y validan pero nunca despliegan.
+      - name: Deploy to Azure App Service
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: azure/webapps-deploy@v2
+        with:
+          app-name: ${{ vars.NAME_APPSERVICES }}
+          publish-profile: ${{ secrets.PUBLISHPROFILE_APPLICATION }}
+          package: ${{ github.workspace }}/publish
+
+      # Comprueba /health tras el deploy: sin esto un despliegue puede reportarse OK con la app caida.
+      - name: Verify health check
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          URL="${{ vars.HEALTH_CHECK_URL }}"
+          if [ -z "$URL" ]; then
+            echo "::warning::HEALTH_CHECK_URL no esta definida: se omite la verificacion."
+            exit 0
+          fi
+          for i in $(seq 1 10); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$URL" || echo "000")
+            if [ "$CODE" = "200" ]; then
+              echo "Servicio operativo (intento $i)."
+              exit 0
+            fi
+            echo "Intento $i: HTTP $CODE. Reintentando en 15s..."
+            sleep 15
+          done
+          echo "::error::El servicio no respondio en $URL tras 10 intentos."
+          exit 1

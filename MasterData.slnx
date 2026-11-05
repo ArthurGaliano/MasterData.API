@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MasterData.Api/MasterData.Api.csproj" />
+    <Project Path="src/MasterData.Application/MasterData.Application.csproj" />
+    <Project Path="src/MasterData.Domain/MasterData.Domain.csproj" />
+    <Project Path="src/MasterData.Infrastructure/MasterData.Infrastructure.csproj" />
+    <Project Path="src/MasterData.Loader/MasterData.Loader.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MasterData.Tests/MasterData.Tests.csproj" />
+  </Folder>
+</Solution>

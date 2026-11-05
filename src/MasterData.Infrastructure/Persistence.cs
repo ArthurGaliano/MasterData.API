@@ -1,0 +1,77 @@
+using Dapper;
+using MasterData.Application;
+using MasterData.Domain;
+using Microsoft.Data.SqlClient;
+
+namespace MasterData.Infrastructure;
+
+public sealed class SqlConnectionFactory(string connectionString)
+{
+    // ponytail: retry integrado de SqlClient para faults transitorios de Azure SQL (throttling, cortes de conexion).
+    // Cubre el open de conexion; no reintenta queries ya en vuelo con Dapper. Subir a Polly si eso hace falta.
+    private static readonly SqlRetryLogicBaseProvider Retry =
+        SqlConfigurableRetryFactory.CreateExponentialRetryProvider(new SqlRetryLogicOption
+        {
+            NumberOfTries = 5,
+            DeltaTime = TimeSpan.FromSeconds(1),
+            MaxTimeInterval = TimeSpan.FromSeconds(20)
+        });
+
+    public SqlConnection Create(bool retry = true) =>
+        retry ? new(connectionString) { RetryLogicProvider = Retry } : new(connectionString);
+}
+
+public sealed class PersonaRepository(SqlConnectionFactory factory) : IPersonaRepository
+{
+    private const string Columnas =
+        "TipoDocumento, NumeroDocumento, Nombres, ApellidoPaterno, ApellidoMaterno, " +
+        "FechaNacimiento, Nacionalidad, Email, Fuente, FechaConsultaFuente";
+
+    public async Task<Persona?> BuscarAsync(string tipoDocumento, string numeroDocumento, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        return await cn.QuerySingleOrDefaultAsync<Persona>(new CommandDefinition(
+            $"SELECT {Columnas} FROM masterdata.Persona WHERE TipoDocumento=@tipoDocumento AND NumeroDocumento=@numeroDocumento",
+            new { tipoDocumento, numeroDocumento }, cancellationToken: ct));
+    }
+
+    public async Task UpsertAsync(Persona p, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        await cn.ExecuteAsync(new CommandDefinition(
+            """
+            MERGE masterdata.Persona AS t
+            USING (SELECT @TipoDocumento AS TipoDocumento, @NumeroDocumento AS NumeroDocumento) AS s
+            ON t.TipoDocumento = s.TipoDocumento AND t.NumeroDocumento = s.NumeroDocumento
+            WHEN MATCHED THEN UPDATE SET
+                Nombres=@Nombres, ApellidoPaterno=@ApellidoPaterno, ApellidoMaterno=@ApellidoMaterno,
+                FechaNacimiento=@FechaNacimiento, Nacionalidad=@Nacionalidad, Email=@Email,
+                Fuente=@Fuente, FechaConsultaFuente=@FechaConsultaFuente, FechaActualizacion=SYSUTCDATETIME()
+            WHEN NOT MATCHED THEN INSERT
+                (TipoDocumento, NumeroDocumento, Nombres, ApellidoPaterno, ApellidoMaterno,
+                 FechaNacimiento, Nacionalidad, Email, Fuente, FechaConsultaFuente)
+                VALUES (@TipoDocumento, @NumeroDocumento, @Nombres, @ApellidoPaterno, @ApellidoMaterno,
+                 @FechaNacimiento, @Nacionalidad, @Email, @Fuente, @FechaConsultaFuente);
+            """,
+            new
+            {
+                p.TipoDocumento, p.NumeroDocumento, p.Nombres, p.ApellidoPaterno, p.ApellidoMaterno,
+                p.FechaNacimiento, p.Nacionalidad, p.Email, p.Fuente, p.FechaConsultaFuente
+            }, cancellationToken: ct));
+    }
+}
+
+public sealed class ConsultaLogRepository(SqlConnectionFactory factory) : IConsultaLogRepository
+{
+    public async Task RegistrarAsync(ConsultaLogEntry e, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        await cn.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO masterdata.ConsultaLog (ApiKeyId, DocumentoHash, TipoDocumento, Resultado, Proveedor, LatenciaMs)
+            VALUES (@ApiKeyId, @DocumentoHash, @TipoDocumento, @Resultado, @Proveedor, @LatenciaMs)
+            """,
+            new { e.ApiKeyId, e.DocumentoHash, e.TipoDocumento, e.Resultado, e.Proveedor, e.LatenciaMs },
+            cancellationToken: ct));
+    }
+}
