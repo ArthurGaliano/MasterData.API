@@ -21,6 +21,13 @@ public class ResolverPersonaServiceTests
             if (!Data.TryGetValue($"{t}-{n}", out var p)) return Task.FromResult(false);
             p.Verificado = true; return Task.FromResult(true);
         }
+        public Task<bool> CorregirYVerificarAsync(Persona c, int? apiKeyId, CancellationToken ct)
+        {
+            var k = $"{c.TipoDocumento}-{c.NumeroDocumento}";
+            if (!Data.ContainsKey(k)) return Task.FromResult(false);
+            c.Verificado = true; c.Fuente = "correccion-consumidor"; Data[k] = c;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeProveedor(string nombre, Func<Persona?> comportamiento) : IProveedorConsultaExterna

@@ -70,6 +70,24 @@ public sealed class PersonaRepository(SqlConnectionFactory factory) : IPersonaRe
             new { tipoDocumento, numeroDocumento, apiKeyId }, cancellationToken: ct));
         return filas > 0;
     }
+
+    public async Task<bool> CorregirYVerificarAsync(Persona c, int? apiKeyId, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        var filas = await cn.ExecuteAsync(new CommandDefinition(
+            "UPDATE masterdata.Persona SET " +
+            "Nombres=@Nombres, ApellidoPaterno=@ApellidoPaterno, ApellidoMaterno=@ApellidoMaterno, " +
+            "FechaNacimiento=@FechaNacimiento, Nacionalidad=@Nacionalidad, Email=@Email, " +
+            "Fuente='correccion-consumidor', Verificado=1, FechaVerificacion=SYSUTCDATETIME(), " +
+            "VerificadoPorApiKeyId=@apiKeyId, FechaActualizacion=SYSUTCDATETIME() " +
+            "WHERE TipoDocumento=@TipoDocumento AND NumeroDocumento=@NumeroDocumento",
+            new
+            {
+                c.TipoDocumento, c.NumeroDocumento, c.Nombres, c.ApellidoPaterno, c.ApellidoMaterno,
+                c.FechaNacimiento, c.Nacionalidad, c.Email, apiKeyId
+            }, cancellationToken: ct));
+        return filas > 0;
+    }
 }
 
 public sealed class ConsultaLogRepository(SqlConnectionFactory factory) : IConsultaLogRepository

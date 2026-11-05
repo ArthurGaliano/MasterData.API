@@ -35,6 +35,7 @@ Agregar un proveedor = implementar la interfaz y registrarlo en `DependencyInjec
 |---|---|---|---|
 | GET | `/api/v1/personas/dni/{numero}` | `X-Api-Key` | Consulta por DNI. `200`/`400`/`401`/`404`/`429`/`503`. |
 | POST | `/api/v1/personas/dni/{numero}/verificar` | `X-Api-Key` | El consumidor confirma que el dato es correcto → `Verificado=1`. `200`/`400`/`401`/`404`. |
+| PUT | `/api/v1/personas/dni/{numero}` | `X-Api-Key` | El consumidor **corrige** los datos → se persisten y quedan `Verificado=1`. `200`/`400`/`401`/`404`. |
 | POST | `/api/v1/admin/apikeys` | `X-Admin-Token` | Crea una API key (devuelve el valor en claro una vez). |
 | GET | `/api/v1/admin/consumo?apiKeyId=&desde=&hasta=` | `X-Admin-Token` | Consultas facturables por key y periodo. |
 | GET | `/health` | — | Readiness: `200` si la BD responde, `503` si no (sin retry, falla rápido). |
@@ -81,6 +82,18 @@ segundo endpoint; al confirmarlo pasa a `true` y queda registrado **qué key** l
 curl -X POST -H "X-Api-Key: md_xxxx" \
      https://<host>/api/v1/personas/dni/44556677/verificar
 # -> { "numeroDocumento": "44556677", "verificado": true }
+```
+
+Si el dato está **mal**, el consumidor lo corrige con `PUT`: se persiste la corrección y queda
+`verificado: true` (con `Fuente = correccion-consumidor` y la key que lo hizo). Devuelve `404` si
+el DNI no existe (por esta vía no se crean registros nuevos). `nombres` es obligatorio; `fechaNacimiento`
+en formato `yyyy-MM-dd`.
+
+```bash
+curl -X PUT -H "X-Api-Key: md_xxxx" -H "Content-Type: application/json" \
+  -d '{"nombres":"Ana","apellidoPaterno":"Peralta","apellidoMaterno":"Anticona","fechaNacimiento":"1990-05-12"}' \
+  https://<host>/api/v1/personas/dni/44556677
+# -> la persona corregida, con "verificado": true
 ```
 
 Códigos de estado:

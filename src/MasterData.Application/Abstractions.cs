@@ -10,6 +10,10 @@ public interface IPersonaRepository
 
     /// <summary>Marca el registro como verificado por el consumidor. false si no existe localmente.</summary>
     Task<bool> MarcarVerificadoAsync(string tipoDocumento, string numeroDocumento, int? apiKeyId, CancellationToken ct);
+
+    /// <summary>Actualiza los datos del registro con la correccion del consumidor y lo deja verificado.
+    /// false si no existe localmente (no crea registros nuevos).</summary>
+    Task<bool> CorregirYVerificarAsync(Persona correccion, int? apiKeyId, CancellationToken ct);
 }
 
 /// <summary>Proveedor externo de consulta de documentos (puerto). Cada proveedor es una

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using MasterData.Application;
@@ -13,6 +14,11 @@ public sealed record PersonaDto(
     string? ApellidoPaterno, string? ApellidoMaterno, string NombreCompleto,
     string? FechaNacimiento, string? Nacionalidad, string Fuente,
     bool Verificado, string? FechaVerificacion);
+
+/// <summary>Datos corregidos que envia el consumidor (PUT). La clave (tipo+numero) va en la ruta.</summary>
+public sealed record CorregirPersonaRequest(
+    string Nombres, string? ApellidoPaterno, string? ApellidoMaterno,
+    string? FechaNacimiento, string? Nacionalidad, string? Email);
 
 [ApiController]
 [Route("api/v1/personas")]
@@ -55,6 +61,43 @@ public sealed class PersonasController(
             _ => Problem(statusCode: 404, title: "No encontrado",
                 detail: $"No se encontro la persona con DNI {numero}.")
         };
+    }
+
+    /// <summary>El consumidor corrige los datos y quedan verificados (Verificado=1, Fuente=correccion-consumidor).
+    /// 404 si el DNI no existe localmente (no se crean registros nuevos por esta via).</summary>
+    [HttpPut("dni/{numero}")]
+    public async Task<IActionResult> Corregir(string numero, [FromBody] CorregirPersonaRequest req, CancellationToken ct)
+    {
+        if (!Documento.EsDniValido(numero))
+            return Problem(statusCode: 400, title: "DNI invalido", detail: "El DNI debe tener 8 digitos numericos.");
+        if (string.IsNullOrWhiteSpace(req.Nombres))
+            return Problem(statusCode: 400, title: "Nombres requerido", detail: "El campo 'nombres' no puede ir vacio.");
+
+        DateTime? fnac = null;
+        if (!string.IsNullOrWhiteSpace(req.FechaNacimiento))
+        {
+            if (!DateTime.TryParse(req.FechaNacimiento, CultureInfo.InvariantCulture, DateTimeStyles.None, out var f))
+                return Problem(statusCode: 400, title: "fechaNacimiento invalida", detail: "Formato esperado: yyyy-MM-dd.");
+            fnac = f;
+        }
+
+        var apiKey = HttpContext.Items[ApiKeyMiddleware.ItemKey] as ApiKeyInfo;
+        var correccion = new Persona
+        {
+            TipoDocumento = Documento.Dni, NumeroDocumento = numero,
+            Nombres = req.Nombres.Trim(),
+            ApellidoPaterno = req.ApellidoPaterno?.Trim(),
+            ApellidoMaterno = req.ApellidoMaterno?.Trim(),
+            FechaNacimiento = fnac,
+            Nacionalidad = req.Nacionalidad?.Trim(),
+            Email = req.Email?.Trim()
+        };
+        var ok = await personas.CorregirYVerificarAsync(correccion, apiKey?.Id, ct);
+        if (!ok)
+            return Problem(statusCode: 404, title: "No encontrado", detail: $"No existe la persona con DNI {numero}.");
+
+        var actualizado = await personas.BuscarAsync(Documento.Dni, numero, ct);
+        return Ok(Map(actualizado!, EstadoResolucion.Local));
     }
 
     /// <summary>El consumidor confirma que el dato es correcto -> Verificado=1 (queda quien y cuando).</summary>
