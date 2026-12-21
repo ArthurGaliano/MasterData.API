@@ -27,10 +27,33 @@ public interface IProveedorConsultaExterna
     Task<Persona?> ConsultarAsync(string tipoDocumento, string numeroDocumento, CancellationToken ct);
 }
 
+/// <summary>Acceso a la BD propia de empresas (puerto).</summary>
+public interface IEmpresaRepository
+{
+    Task<Empresa?> BuscarAsync(string ruc, CancellationToken ct);
+    Task UpsertAsync(Empresa empresa, CancellationToken ct);
+}
+
+public enum EstadoRespuestaRuc { Encontrado, NoExiste, NoDisponible }
+
+/// <summary>Respuesta de un proveedor de RUC. NoExiste = el proveedor respondio que no hay tal RUC;
+/// NoDisponible = fallo, espera agotada, sin credencial o sin cupo (no cuenta como respuesta).</summary>
+public sealed record RespuestaRuc(EstadoRespuestaRuc Estado, Empresa? Empresa = null);
+
+/// <summary>Proveedor externo de consulta de RUC (puerto). No lanza por fallos del proveedor.</summary>
+public interface IProveedorRuc
+{
+    string Nombre { get; }
+    Task<RespuestaRuc> ConsultarAsync(string ruc, CancellationToken ct);
+}
+
 /// <summary>Registro de cada consulta para auditoria y metering (puerto).</summary>
 public interface IConsultaLogRepository
 {
     Task RegistrarAsync(ConsultaLogEntry entry, CancellationToken ct);
+
+    /// <summary>Consultas registradas con ese proveedor desde la fecha (UTC), para el tope mensual.</summary>
+    Task<int> ContarPorProveedorAsync(string proveedor, DateTime desdeUtc, CancellationToken ct);
 }
 
 public sealed record ConsultaLogEntry(

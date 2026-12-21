@@ -1,7 +1,7 @@
 # Guía de integración — Master Data API
 
 Documento para un servicio o equipo que **consume** la API. Consulta datos de personas por
-documento (DNI). Asume que ya recibiste tu **API key** (`X-Api-Key`).
+documento (DNI) y de empresas por RUC. Asume que ya recibiste tu **API key** (`X-Api-Key`).
 
 - **Base URL:** `https://prdapimasterdata-dybgcbgffxesdgeg.australiacentral-01.azurewebsites.net`
 - **Formato:** JSON (`application/json`). Errores en `application/problem+json` (RFC 7807).
@@ -27,8 +27,9 @@ X-Api-Key: md_xxxxxxxxxxxxxxxxxxxxxxxx
 | `GET` | `/api/v1/personas/dni/{numero}` | Consulta una persona por DNI. |
 | `POST` | `/api/v1/personas/dni/{numero}/verificar` | Confirma que el dato mostrado es correcto. |
 | `PUT` | `/api/v1/personas/dni/{numero}` | Corrige los datos de la persona. |
+| `GET` | `/api/v1/empresas/ruc/{numero}` | Consulta una empresa por RUC. |
 
-`{numero}` = DNI de **8 dígitos**.
+`{numero}` = DNI de **8 dígitos** en las rutas de personas, RUC de **11 dígitos** en la de empresas.
 
 ### 1) Consultar por DNI
 
@@ -89,7 +90,54 @@ Body:
 Devuelve la persona corregida (mismo shape que el `GET`). `404` si el DNI no existe (por esta vía
 no se crean registros nuevos).
 
-## Campos de la respuesta
+### 4) Consultar una empresa por RUC
+
+```bash
+curl -H "X-Api-Key: md_xxxx" \
+  "$BASE/api/v1/empresas/ruc/20131312955"
+```
+
+Respuesta `200`:
+
+```json
+{
+  "ruc": "20131312955",
+  "razonSocial": "SUPERINTENDENCIA NACIONAL DE ADUANAS Y DE ADMINISTRACION TRIBUTARIA - SUNAT",
+  "estado": "ACTIVO",
+  "condicion": "HABIDO",
+  "direccion": "AV. GARCILASO DE LA VEGA NRO 1472",
+  "fuente": "externo",
+  "fechaConsulta": "2026-12-21T15:04:05Z",
+  "desactualizado": false
+}
+```
+
+El RUC se valida con su dígito verificador (módulo 11): un RUC mal formado responde `400` sin consultar
+a nadie. Acepta RUC que empiezan con `20` (empresas) y con `10` (personas naturales: la razón social es
+un nombre y la dirección un domicilio; trátalos como dato personal).
+
+| Campo | Tipo | Nota |
+|---|---|---|
+| `ruc` | string | El RUC consultado. |
+| `razonSocial` | string | Razón social (o nombre, si el RUC empieza con `10`). |
+| `estado` | string | Estado del contribuyente en SUNAT (p. ej. `ACTIVO`). |
+| `condicion` | string | Condición de domicilio (p. ej. `HABIDO`). |
+| `direccion` | string? | Domicilio fiscal, o `null`. |
+| `fuente` | string | `local` (base propia) o `externo` (se consultó a SUNAT y se guardó en esta respuesta). |
+| `fechaConsulta` | string | ISO-8601 UTC de cuándo se trajo el dato de SUNAT. |
+| `desactualizado` | bool | `true` = el dato guardado tiene **más de 30 días** y no se pudo refrescar ahora; muéstralo con cautela y vuelve a consultar más tarde. |
+
+Un dato guardado se reutiliza hasta 30 días; pasado ese plazo se vuelve a consultar. Si en ese momento el
+proveedor externo no está disponible, se responde el dato vencido con `desactualizado: true`; si no hay
+ningún dato guardado, `503`.
+
+**Cupo.** Los RUC que no están guardados salen a un proveedor externo de plan gratuito: **90 consultas al mes**
+(mes calendario UTC) repartidas entre todos los consumidores. Al agotarse, los RUC nuevos responden `503` hasta
+el mes siguiente; los ya guardados siguen respondiendo. Los RUC que SUNAT no tiene (`404`) **no se guardan**
+y cada consulta repetida gasta cupo: recuerda del lado tuyo los `404` (p. ej. 24 horas) en vez de reintentar.
+La ruta comparte con la de DNI el límite diario de tu key.
+
+## Campos de la respuesta (DNI)
 
 | Campo | Tipo | Nota |
 |---|---|---|
@@ -109,11 +157,11 @@ no se crean registros nuevos).
 | Código | Significado | Qué hacer |
 |---|---|---|
 | `200` | OK. | Usar el cuerpo. |
-| `400` | DNI inválido (≠ 8 dígitos) o body inválido. | Corregir la entrada. |
+| `400` | DNI inválido (≠ 8 dígitos), RUC inválido (≠ 11 dígitos o dígito verificador incorrecto) o body inválido. | Corregir la entrada. |
 | `401` | Falta `X-Api-Key` o es inválida/inactiva. | Revisar la key. |
-| `404` | El DNI no existe en la base. | No reintentar; no está. |
+| `404` | El DNI no existe en la base, o el RUC no existe en SUNAT. | No reintentar; no está. |
 | `429` | Superaste el límite diario de tu plan. | Esperar a la siguiente ventana (ver abajo). |
-| `503` | Dependencia no disponible. | Reintentar más tarde con backoff. |
+| `503` | Dependencia no disponible (en RUC: proveedor externo caído, sin cupo del mes o sin credencial, y sin dato guardado). | Reintentar más tarde con backoff. |
 
 Los errores traen cuerpo `problem+json`:
 

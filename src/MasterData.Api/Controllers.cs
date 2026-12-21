@@ -127,6 +127,65 @@ public sealed class PersonasController(
         p.Verificado, p.FechaVerificacion?.ToString("yyyy-MM-ddTHH:mm:ssZ"));
 }
 
+public sealed record EmpresaDto(
+    string Ruc, string RazonSocial, string Estado, string Condicion, string? Direccion,
+    string Fuente, string FechaConsulta, bool Desactualizado);
+
+[ApiController]
+[Route("api/v1/empresas")]
+public sealed class EmpresasController(
+    ResolverEmpresaService resolver,
+    IConsultaLogRepository logRepo) : ControllerBase
+{
+    /// <summary>Consulta una empresa por RUC (11 digitos, digito verificador). BD propia vigente -> Decolecta -> persistir.
+    /// Con el proveedor no disponible responde el registro vencido (desactualizado=true) o 503.</summary>
+    [HttpGet("ruc/{numero}")]
+    public async Task<IActionResult> Ruc(string numero, CancellationToken ct)
+    {
+        var apiKey = HttpContext.Items[ApiKeyMiddleware.ItemKey] as ApiKeyInfo;
+
+        if (!Documento.EsRucValido(numero))
+        {
+            await Log(apiKey, numero, "invalido", null, 0, ct);
+            return Problem(statusCode: 400, title: "RUC invalido",
+                detail: "El RUC debe tener 11 digitos numericos y un digito verificador correcto.");
+        }
+
+        var sw = Stopwatch.StartNew();
+        var r = await resolver.ResolverAsync(numero, ct);
+        sw.Stop();
+
+        var resultado = r.Estado switch
+        {
+            EstadoEmpresa.Local => "local",
+            EstadoEmpresa.LocalDesactualizado => "local-desactualizado",
+            EstadoEmpresa.Externo => "externo",
+            EstadoEmpresa.ProveedorNoDisponible => "proveedores-caidos",
+            _ => "no-encontrado"
+        };
+        await Log(apiKey, numero, resultado, r.Proveedor, (int)sw.ElapsedMilliseconds, ct);
+
+        return r.Estado switch
+        {
+            EstadoEmpresa.NoEncontrado => Problem(statusCode: 404, title: "No encontrado",
+                detail: $"No se encontro la empresa con RUC {numero}."),
+            EstadoEmpresa.ProveedorNoDisponible => Problem(statusCode: 503, title: "Proveedor no disponible",
+                detail: "No hay dato local y el proveedor externo no esta disponible."),
+            _ => Ok(Map(r.Empresa!, r.Estado))
+        };
+    }
+
+    private Task Log(ApiKeyInfo? k, string numero, string resultado, string? prov, int ms, CancellationToken ct) =>
+        logRepo.RegistrarAsync(new ConsultaLogEntry(
+            k?.Id, DocumentoHasher.Hash(Documento.Ruc, numero), Documento.Ruc, resultado, prov, ms), ct);
+
+    private static EmpresaDto Map(Empresa e, EstadoEmpresa estado) => new(
+        e.Ruc, e.RazonSocial, e.Estado, e.Condicion, e.Direccion,
+        estado == EstadoEmpresa.Externo ? "externo" : "local",
+        e.FechaConsultaFuente.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+        estado == EstadoEmpresa.LocalDesactualizado);
+}
+
 // --- Administracion (gestion de API keys y consumo facturable) -------------
 public sealed record CrearApiKeyRequest(string ClienteNombre, string? Plan, int? LimiteDiario);
 
