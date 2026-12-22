@@ -39,8 +39,12 @@ public static class DependencyInjection
         services.AddScoped<ConsumoRepository>();
         services.AddScoped<ResolverPersonaService>();
 
-        var decolecta = new DecolectaOptions();
-        config.GetSection(DecolectaOptions.Section).Bind(decolecta);
+        // Sin Bind: un TopeMensual no numerico no debe tumbar el arranque (tambien cae el DNI).
+        var decolecta = new DecolectaOptions
+        {
+            Token = config[$"{DecolectaOptions.Section}:Token"] ?? "",
+            TopeMensual = int.TryParse(config[$"{DecolectaOptions.Section}:TopeMensual"], out var tope) ? tope : 90
+        };
         services.AddSingleton(decolecta);
         services.AddHttpClient(DecolectaRucClient.NombreCliente, c => c.Timeout = DecolectaRucClient.Espera);
         // La URI de Decolecta lleva el RUC: el HttpClient no la registra.
@@ -53,7 +57,8 @@ public static class DependencyInjection
             sp.GetRequiredService<IEmpresaRepository>(),
             sp.GetRequiredService<IConsultaLogRepository>(),
             sp.GetRequiredService<IProveedorRuc>(),
-            decolecta.TopeMensual));
+            decolecta.TopeMensual,
+            sp.GetRequiredService<ILogger<ResolverEmpresaService>>()));
         // Fase 1: ningun IProveedorConsultaExterna registrado. Cada proveedor se agregara
         // como su propia feature: services.AddScoped<IProveedorConsultaExterna, ApisNetPe>();
         return services;

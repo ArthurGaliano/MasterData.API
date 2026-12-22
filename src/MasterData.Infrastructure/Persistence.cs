@@ -106,7 +106,7 @@ public sealed class EmpresaRepository(SqlConnectionFactory factory) : IEmpresaRe
         await using var cn = factory.Create();
         await cn.ExecuteAsync(new CommandDefinition(
             """
-            MERGE masterdata.Empresa AS t
+            MERGE masterdata.Empresa WITH (HOLDLOCK) AS t
             USING (SELECT @Ruc AS Ruc) AS s ON t.Ruc = s.Ruc
             WHEN MATCHED THEN UPDATE SET
                 RazonSocial=@RazonSocial, Estado=@Estado, Condicion=@Condicion, Direccion=@Direccion,

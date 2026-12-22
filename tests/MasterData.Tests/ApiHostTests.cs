@@ -27,4 +27,13 @@ public class ApiHostTests : IClassFixture<WebApplicationFactory<Program>>
         var res = await client.GetAsync(ruta);
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
     }
+
+    // Correccion 4: un TopeMensual no numerico no tumba el arranque (tambien cae el DNI de la garita).
+    [Fact]
+    public async Task TopeMensual_no_numerico_no_tumba_el_arranque()
+    {
+        var factory = _factory.WithWebHostBuilder(b => b.UseSetting("Decolecta:TopeMensual", "noventa"));
+        var res = await factory.CreateClient().GetAsync("/api/v1/personas/dni/12345678");
+        Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+    }
 }

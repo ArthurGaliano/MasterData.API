@@ -34,6 +34,14 @@ public sealed class DecolectaRucClient(HttpClient http, DecolectaOptions options
         [property: JsonPropertyName("condicion")] string? Condicion,
         [property: JsonPropertyName("direccion")] string? Direccion);
 
+    /// <summary>Trim y largo maximo de la columna: un exceso no debe romper el guardado de una consulta ya pagada.</summary>
+    private static string? Recortar(string? valor, int max)
+    {
+        var t = valor?.Trim();
+        if (string.IsNullOrEmpty(t)) return null;
+        return t.Length <= max ? t : t[..max].TrimEnd();
+    }
+
     public async Task<RespuestaRuc> ConsultarAsync(string ruc, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(options.Token))
@@ -60,10 +68,10 @@ public sealed class DecolectaRucClient(HttpClient http, DecolectaOptions options
                     return new(EstadoRespuestaRuc.Encontrado, new Empresa
                     {
                         Ruc = ruc,
-                        RazonSocial = d.RazonSocial.Trim(),
-                        Estado = d.Estado?.Trim() ?? "",
-                        Condicion = d.Condicion?.Trim() ?? "",
-                        Direccion = string.IsNullOrWhiteSpace(d.Direccion) ? null : d.Direccion.Trim()
+                        RazonSocial = Recortar(d.RazonSocial, 300)!,
+                        Estado = Recortar(d.Estado, 40) ?? "",
+                        Condicion = Recortar(d.Condicion, 40) ?? "",
+                        Direccion = Recortar(d.Direccion, 400)
                     });
                 case HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity:
                     return new(EstadoRespuestaRuc.NoExiste);

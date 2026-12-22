@@ -24,16 +24,26 @@ public class EmpresasTests
     {
         public readonly Dictionary<string, Empresa> Data = new();
         public int Upserts;
+        public bool FallaAlGuardar;
         public Task<Empresa?> BuscarAsync(string ruc, CancellationToken ct) =>
             Task.FromResult(Data.TryGetValue(ruc, out var e) ? e : null);
-        public Task UpsertAsync(Empresa e, CancellationToken ct) { Upserts++; Data[e.Ruc] = e; return Task.CompletedTask; }
+        public Task UpsertAsync(Empresa e, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (FallaAlGuardar) throw new InvalidOperationException("datos personales: RAZON SA");
+            Upserts++; Data[e.Ruc] = e; return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeLogRepo : IConsultaLogRepository
     {
         public readonly List<ConsultaLogEntry> Entries = new();
         public int PrevioDelMes;
-        public Task RegistrarAsync(ConsultaLogEntry e, CancellationToken ct) { Entries.Add(e); return Task.CompletedTask; }
+        public Task RegistrarAsync(ConsultaLogEntry e, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            Entries.Add(e); return Task.CompletedTask;
+        }
         public Task<int> ContarPorProveedorAsync(string proveedor, DateTime desdeUtc, CancellationToken ct) =>
             Task.FromResult(PrevioDelMes + Entries.Count(e => e.Proveedor == proveedor));
     }
@@ -58,6 +68,7 @@ public class EmpresasTests
         public FakeLogRepo Log = new();
         public FakeHandler Handler;
         public EmpresasController Controller;
+        public CapturaLogger<ResolverEmpresaService> Logs = new();
 
         public Entorno(Func<HttpResponseMessage> respuesta, string token = "token-de-prueba", int tope = 90)
         {
@@ -65,13 +76,13 @@ public class EmpresasTests
             var cliente = new DecolectaRucClient(new HttpClient(Handler), new DecolectaOptions { Token = token },
                 NullLogger<DecolectaRucClient>.Instance);
             var servicios = new ServiceCollection().AddLogging().AddControllers().Services.BuildServiceProvider();
-            Controller = new EmpresasController(new ResolverEmpresaService(Repo, Log, cliente, tope), Log)
+            Controller = new EmpresasController(new ResolverEmpresaService(Repo, Log, cliente, tope, Logs), Log)
             {
                 ControllerContext = new() { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios } }
             };
         }
 
-        public async Task<IActionResult> Consultar(string ruc) => await Controller.Ruc(ruc, default);
+        public async Task<IActionResult> Consultar(string ruc, CancellationToken ct = default) => await Controller.Ruc(ruc, ct);
     }
 
     private static Empresa Guardada(string ruc, int dias) => new()
@@ -222,13 +233,62 @@ public class EmpresasTests
         Assert.DoesNotContain("secreto-123", linea.Mensaje);
     }
 
-    private sealed class CapturaLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
+    public sealed class CapturaLogger<T> : Microsoft.Extensions.Logging.ILogger<T>
     {
         public readonly List<(Microsoft.Extensions.Logging.LogLevel Nivel, string Mensaje)> Lineas = new();
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel l) => true;
         public void Log<TState>(Microsoft.Extensions.Logging.LogLevel l, Microsoft.Extensions.Logging.EventId id,
             TState state, Exception? ex, Func<TState, Exception?, string> f) => Lineas.Add((l, f(state, ex)));
+    }
+
+    // Correccion 1a: si el cliente corta mientras Decolecta responde, la consulta igual se guarda y se cuenta
+    [Fact]
+    public async Task Cancelacion_de_la_peticion_no_evita_guardar_ni_contar_la_consulta()
+    {
+        using var cts = new CancellationTokenSource();
+        var e = new Entorno(() => { cts.Cancel(); return Resp(HttpStatusCode.OK, Json200); });
+        var r = await e.Consultar(Ruc20, cts.Token);
+
+        Assert.Equal("externo", Dto(r).Fuente);
+        Assert.Equal(1, e.Repo.Upserts);
+        Assert.Equal("decolecta", Assert.Single(e.Log.Entries).Proveedor);
+    }
+
+    // Correccion 1b: si guardar falla tras un 200, igual se cuenta y se responde el dato
+    [Fact]
+    public async Task Upsert_que_falla_tras_un_200_igual_cuenta_y_responde_externo()
+    {
+        var e = new Entorno(() => Resp(HttpStatusCode.OK, Json200));
+        e.Repo.FallaAlGuardar = true;
+        var r = await e.Consultar(Ruc20);
+
+        Assert.Equal(200, Status(r));
+        Assert.Equal("externo", Dto(r).Fuente);
+        Assert.Equal("SUNAT", Dto(r).RazonSocial);
+        var log = Assert.Single(e.Log.Entries);
+        Assert.Equal(("externo", "decolecta"), (log.Resultado, log.Proveedor));
+        var linea = Assert.Single(e.Logs.Lineas);
+        Assert.Equal(LogLevel.Warning, linea.Nivel);
+        Assert.DoesNotContain("RAZON SA", linea.Mensaje);
+        Assert.DoesNotContain(Ruc20, linea.Mensaje);
+    }
+
+    // Correccion 3: los largos de columna se respetan antes de guardar
+    [Fact]
+    public async Task Cliente_recorta_a_los_largos_de_columna()
+    {
+        var largo = new string('A', 500);
+        var cuerpo = $$"""{"razon_social":"{{largo}}","estado":"{{largo}}","condicion":"{{largo}}","direccion":"{{largo}}"}""";
+        var cliente = new DecolectaRucClient(new HttpClient(new FakeHandler(() => Resp(HttpStatusCode.OK, cuerpo))),
+            new DecolectaOptions { Token = "t" }, NullLogger<DecolectaRucClient>.Instance);
+
+        var emp = (await cliente.ConsultarAsync(Ruc20, default)).Empresa!;
+
+        Assert.Equal(300, emp.RazonSocial.Length);
+        Assert.Equal(40, emp.Estado.Length);
+        Assert.Equal(40, emp.Condicion.Length);
+        Assert.Equal(400, emp.Direccion!.Length);
     }
 
     // Criterio 7

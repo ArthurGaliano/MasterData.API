@@ -146,7 +146,7 @@ public sealed class EmpresasController(
 
         if (!Documento.EsRucValido(numero))
         {
-            await Log(apiKey, numero, "invalido", null, 0, ct);
+            await Log(apiKey, numero, "invalido", null, 0);
             return Problem(statusCode: 400, title: "RUC invalido",
                 detail: "El RUC debe tener 11 digitos numericos y un digito verificador correcto.");
         }
@@ -163,7 +163,7 @@ public sealed class EmpresasController(
             EstadoEmpresa.ProveedorNoDisponible => "proveedores-caidos",
             _ => "no-encontrado"
         };
-        await Log(apiKey, numero, resultado, r.Proveedor, (int)sw.ElapsedMilliseconds, ct);
+        await Log(apiKey, numero, resultado, r.Proveedor, (int)sw.ElapsedMilliseconds);
 
         return r.Estado switch
         {
@@ -175,9 +175,10 @@ public sealed class EmpresasController(
         };
     }
 
-    private Task Log(ApiKeyInfo? k, string numero, string resultado, string? prov, int ms, CancellationToken ct) =>
+    // Sin el token de la peticion: si el cliente corta, la consulta ya hecha igual se cuenta para el tope.
+    private Task Log(ApiKeyInfo? k, string numero, string resultado, string? prov, int ms) =>
         logRepo.RegistrarAsync(new ConsultaLogEntry(
-            k?.Id, DocumentoHasher.Hash(Documento.Ruc, numero), Documento.Ruc, resultado, prov, ms), ct);
+            k?.Id, DocumentoHasher.Hash(Documento.Ruc, numero), Documento.Ruc, resultado, prov, ms), CancellationToken.None);
 
     private static EmpresaDto Map(Empresa e, EstadoEmpresa estado) => new(
         e.Ruc, e.RazonSocial, e.Estado, e.Condicion, e.Direccion,
