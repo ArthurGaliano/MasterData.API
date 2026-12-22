@@ -90,6 +90,36 @@ public sealed class PersonaRepository(SqlConnectionFactory factory) : IPersonaRe
     }
 }
 
+public sealed class EmpresaRepository(SqlConnectionFactory factory) : IEmpresaRepository
+{
+    public async Task<Empresa?> BuscarAsync(string ruc, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        return await cn.QuerySingleOrDefaultAsync<Empresa>(new CommandDefinition(
+            "SELECT Ruc, RazonSocial, Estado, Condicion, Direccion, Fuente, FechaConsultaFuente " +
+            "FROM masterdata.Empresa WHERE Ruc=@ruc",
+            new { ruc }, cancellationToken: ct));
+    }
+
+    public async Task UpsertAsync(Empresa e, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        await cn.ExecuteAsync(new CommandDefinition(
+            """
+            MERGE masterdata.Empresa WITH (HOLDLOCK) AS t
+            USING (SELECT @Ruc AS Ruc) AS s ON t.Ruc = s.Ruc
+            WHEN MATCHED THEN UPDATE SET
+                RazonSocial=@RazonSocial, Estado=@Estado, Condicion=@Condicion, Direccion=@Direccion,
+                Fuente=@Fuente, FechaConsultaFuente=@FechaConsultaFuente, FechaActualizacion=SYSUTCDATETIME()
+            WHEN NOT MATCHED THEN INSERT
+                (Ruc, RazonSocial, Estado, Condicion, Direccion, Fuente, FechaConsultaFuente)
+                VALUES (@Ruc, @RazonSocial, @Estado, @Condicion, @Direccion, @Fuente, @FechaConsultaFuente);
+            """,
+            new { e.Ruc, e.RazonSocial, e.Estado, e.Condicion, e.Direccion, e.Fuente, e.FechaConsultaFuente },
+            cancellationToken: ct));
+    }
+}
+
 public sealed class ConsultaLogRepository(SqlConnectionFactory factory) : IConsultaLogRepository
 {
     public async Task RegistrarAsync(ConsultaLogEntry e, CancellationToken ct)
@@ -102,5 +132,13 @@ public sealed class ConsultaLogRepository(SqlConnectionFactory factory) : IConsu
             """,
             new { e.ApiKeyId, e.DocumentoHash, e.TipoDocumento, e.Resultado, e.Proveedor, e.LatenciaMs },
             cancellationToken: ct));
+    }
+
+    public async Task<int> ContarPorProveedorAsync(string proveedor, DateTime desdeUtc, CancellationToken ct)
+    {
+        await using var cn = factory.Create();
+        return await cn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM masterdata.ConsultaLog WHERE Proveedor=@proveedor AND Fecha >= @desdeUtc",
+            new { proveedor, desdeUtc }, cancellationToken: ct));
     }
 }

@@ -2,7 +2,7 @@ using MasterData.Infrastructure;
 
 namespace MasterData.Api;
 
-/// <summary>Exige X-Api-Key en los endpoints de personas y guarda el ApiKeyInfo validado
+/// <summary>Exige X-Api-Key en los endpoints de personas y empresas y guarda el ApiKeyInfo validado
 /// en HttpContext.Items para el rate limiter y el metering. Swagger/health/admin quedan fuera.</summary>
 public sealed class ApiKeyMiddleware(RequestDelegate next)
 {
@@ -11,7 +11,8 @@ public sealed class ApiKeyMiddleware(RequestDelegate next)
     public async Task Invoke(HttpContext ctx, ApiKeyService apiKeys)
     {
         var path = ctx.Request.Path.Value ?? "";
-        if (!path.StartsWith("/api/v1/personas", StringComparison.OrdinalIgnoreCase))
+        if (!path.StartsWith("/api/v1/personas", StringComparison.OrdinalIgnoreCase) &&
+            !path.StartsWith("/api/v1/empresas", StringComparison.OrdinalIgnoreCase))
         {
             await next(ctx);
             return;

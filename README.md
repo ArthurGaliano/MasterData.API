@@ -153,6 +153,8 @@ Se leen de variables de entorno / User Secrets / Key Vault. Ver [`.env.example`]
 - `ConnectionStrings__MasterData` — BD destino (`sqlTorreCentral`).
 - `Security__ApiKeyPepper` — pepper del HMAC de las API keys.
 - `Security__AdminToken` — token de los endpoints `/admin`.
+- `Decolecta__Token` — bearer de Decolecta para la consulta de RUC (opcional: sin él la API arranca y el RUC responde desde la base propia o `503`).
+- `Decolecta__TopeMensual` — tope propio de consultas a Decolecta por mes calendario UTC (por defecto 90; el plan gratuito da 100).
 - Loader: `MD_SOURCE_CONN` (origen), `MD_DEST_CONN` (destino).
 
 ## Puesta en marcha
